@@ -1,0 +1,17 @@
+{
+  "name": "solutiondesign",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": ["shared", "app"],
+  "scripts": {
+    "dev": "npm --workspace=app run dev",
+    "build": "npm --workspace=app run build",
+    "start": "npm --workspace=app run start",
+    "production": "npm run build && npm start",
+    "docker:build": "docker build -t solutiondesign .",
+    "docker:run": "docker run -p 3000:3000 -v $(pwd)/data:/app/data solutiondesign"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}
