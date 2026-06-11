@@ -3,7 +3,7 @@ import { v4 as uuid } from 'uuid';
 import { db } from '../storage/database.js';
 import { chatStream, chatStructured } from '../pipeline/chat-client.js';
 import { buildContext } from '../pipeline/context-builder.js';
-import { stagePrompts, stageSchemas } from '../../resources/prompts/stages.js';
+import { stagePrompts, stageSchemas, stageStructuredPrompts } from '../../resources/prompts/stages.js';
 import { AuthRequest } from '../middleware/auth.js';
 
 export const chatRouter = Router();
@@ -48,7 +48,7 @@ chatRouter.post('/stream', async (req: AuthRequest, res) => {
 
   let fullContent = '';
   try {
-    for await (const chunk of chatStream(messages)) {
+    for await (const chunk of chatStream(messages, req.user?.id)) {
       fullContent += chunk;
       res.write(`data: ${JSON.stringify({ content: chunk })}\n\n`);
     }
@@ -71,7 +71,7 @@ chatRouter.post('/structured', async (req: AuthRequest, res) => {
   if (!projectId) return res.status(400).json({ error: 'projectId 必填' });
 
   const context = await buildContext(projectId, stage);
-  const systemPrompt = stagePrompts[stage] || stagePrompts.ideation;
+  const systemPrompt = stageStructuredPrompts[stage] || stagePrompts[stage] || stagePrompts.ideation;
   const schema = stageSchemas[stage];
 
   const messages: { role: string; content: string }[] = [
@@ -85,7 +85,7 @@ chatRouter.post('/structured', async (req: AuthRequest, res) => {
   messages.push({ role: 'user', content: userInput || '请基于当前上下文生成本阶段产出' });
 
   try {
-    const result = await chatStructured(messages, schema);
+    const result = await chatStructured(messages, schema, req.user?.id);
     res.json({ data: result });
   } catch (e: any) {
     res.status(500).json({ error: `结构化输出失败: ${e.message}` });

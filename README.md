@@ -39,7 +39,7 @@ npm run start
 cd app && npm run dev
 ```
 
-Open http://localhost:3000 (or http://localhost:5173 in dev mode).
+Open http://localhost:4000 (or http://localhost:5173 in dev mode).
 
 ## Environment Variables
 
@@ -50,7 +50,7 @@ Open http://localhost:3000 (or http://localhost:5173 in dev mode).
 | `OPENAI_API_KEY` | Yes | - | API key |
 | `CHAT_MODEL` | No | deepseek-v4-fast | Model for chat/completions |
 | `IMAGE_MODEL` | No | gpt-image-2 | Model for image generation |
-| `PORT` | No | 3000 | Server port |
+| `PORT` | No | 4000 | Server port |
 | `DATA_DIR` | No | ./data | Data storage directory |
 
 ## Project Structure

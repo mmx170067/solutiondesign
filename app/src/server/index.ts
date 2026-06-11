@@ -13,8 +13,10 @@ import { renderRouter } from './routes/render.js';
 import { templateRouter } from './routes/template.js';
 import { projectRouter } from './routes/project.js';
 import { knowledgeRouter } from './routes/knowledge.js';
+import { stageRouter } from './routes/stage.js';
 import { humanizeRouter } from './routes/humanize.js';
 import { fragmentRouter } from './routes/fragment.js';
+import { settingsRouter } from './routes/settings.js';
 import { authMiddleware } from './middleware/auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -47,6 +49,8 @@ app.use('/api/project', authMiddleware, projectRouter);
 app.use('/api/knowledge', authMiddleware, knowledgeRouter);
 app.use('/api/humanize', authMiddleware, humanizeRouter);
 app.use('/api/fragment', authMiddleware, fragmentRouter);
+app.use('/api/settings', authMiddleware, settingsRouter);
+app.use('/api/stage', authMiddleware, stageRouter);
 
 // 开发模式: 代理 Vite 前端
 // 生产模式: 提供静态文件
@@ -75,7 +79,7 @@ app.use(errorHandler);
 app.listen(config.port, () => {
   console.log(`\n  🚀 SolutionDesign v1.0`);
   console.log(`  📡 Server: http://localhost:${config.port}`);
-  console.log(`  ⚙️  Chat Model: ${config.openai.chatModel}`);
-  console.log(`  🖼️  Image Model: ${config.openai.imageModel}`);
+  console.log(`  ⚙️  Chat Model (default): ${config.openai.chatModel}`);
+  console.log(`  🖼️  Image Model (default): ${config.openai.imageModel}`);
   console.log(`  📁 Data: ${config.dataDir}\n`);
 });

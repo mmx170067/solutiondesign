@@ -115,8 +115,10 @@ export default function DocumentTree({ nodes, onChange }: Props) {
     const isCollapsed = collapsed.has(node.id);
     const isEditing = editingId === node.id;
     const isDragOver = dragOverId === node.id;
-    const blockCount = node.contentBlocks.length;
-    const completed = node.metadata.confidence >= 0.8 && !node.metadata.needsReview;
+    const children = node.children || [];
+    const contentBlocks = node.contentBlocks || [];
+    const blockCount = contentBlocks.length;
+    const completed = node.metadata?.confidence >= 0.8 && !node.metadata?.needsReview;
 
     return (
       <div key={node.id}>
@@ -135,12 +137,12 @@ export default function DocumentTree({ nodes, onChange }: Props) {
             transition: 'all 0.15s',
           }}
         >
-          {node.children.length > 0 && (
+          {children.length > 0 && (
             <span onClick={() => toggleCollapse(node.id)} style={{ cursor: 'pointer', width: 16, textAlign: 'center', fontSize: 10, color: '#999' }}>
               {isCollapsed ? '▶' : '▼'}
             </span>
           )}
-          {node.children.length === 0 && <span style={{ width: 16 }} />}
+          {children.length === 0 && <span style={{ width: 16 }} />}
 
           <span style={{ fontSize: 11, color: '#999', minWidth: 40 }}>{node.type}</span>
 
@@ -190,8 +192,8 @@ export default function DocumentTree({ nodes, onChange }: Props) {
           >×</span>
         </div>
 
-        {!isCollapsed && node.children.length > 0 && (
-          <div>{node.children.map(child => renderNode(child, depth + 1))}</div>
+        {!isCollapsed && children.length > 0 && (
+          <div>{children.map(child => renderNode(child, depth + 1))}</div>
         )}
       </div>
     );

@@ -5,13 +5,18 @@ import path from 'path';
 import fs from 'fs';
 import { db } from '../storage/database.js';
 import { config } from '../config.js';
+import { getRuntimeConfig } from '../config-runtime.js';
 import { AuthRequest } from '../middleware/auth.js';
 import type { GenerationProgress } from '@solutiondesign/shared';
 
 export const imageRouter = Router();
-const client = new OpenAI({ baseURL: config.openai.baseURL, apiKey: config.openai.apiKey });
 
 const progressMap = new Map<string, GenerationProgress>();
+
+function createImgClient(userId?: string) {
+  const cfg = getRuntimeConfig(userId);
+  return new OpenAI({ baseURL: cfg.openaiBaseUrl, apiKey: cfg.openaiApiKey });
+}
 
 // 定期清理过期批次（30分钟）
 setInterval(() => {
@@ -37,18 +42,23 @@ imageRouter.post('/generate', async (req: AuthRequest, res) => {
   progressMap.set(batchId, progress);
 
   // 异步执行
+  const uid = req.user?.id;
   (async () => {
+    const imgClient = createImgClient(uid);
+    const imgCfg = getRuntimeConfig(uid);
     for (let i = 0; i < prompts.length; i++) {
       const p = prompts[i];
       const maxRetries = 2;
       let lastError = '';
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          const result = await client.images.generate({
-            model: config.openai.imageModel,
+          const result = await imgClient.images.generate({
+            model: imgCfg.imageModel,
             prompt: p.prompt,
             n: 1,
             size: p.size || '1024x1024',
+            quality: 'high',
+            output_format: 'png',
             response_format: 'b64_json',
           });
 
@@ -105,14 +115,72 @@ imageRouter.post('/direct', async (req: AuthRequest, res) => {
   const { prompt, size = '1024x1024' } = req.body;
   if (!prompt) return res.status(400).json({ error: 'prompt 必填' });
 
+  const cfg = getRuntimeConfig(req.user?.id);
+  const imgClient = new OpenAI({ baseURL: cfg.openaiBaseUrl, apiKey: cfg.openaiApiKey });
   try {
-    const result = await client.images.generate({
-      model: config.openai.imageModel, prompt, n: 1, size,
+    const result = await imgClient.images.generate({
+      model: cfg.imageModel, prompt, n: 1, size,
+      quality: 'high', output_format: 'png',
       response_format: 'b64_json',
     });
     res.json({ b64: result.data[0]?.b64_json });
   } catch (e: any) {
     res.status(500).json({ error: e.message });
+  }
+});
+
+// 图生图：编辑/合成已有图片
+imageRouter.post('/edit', async (req: AuthRequest, res) => {
+  const { projectId, assetIds, prompt, size = '1024x1024' } = req.body;
+  if (!projectId || !assetIds?.length || !prompt) {
+    return res.status(400).json({ error: 'projectId, assetIds, prompt 必填' });
+  }
+
+  const uid = req.user?.id;
+  const imgClient = createImgClient(uid);
+  const imgCfg = getRuntimeConfig(uid);
+
+  // 读取图片文件
+  const asset = db.prepare('SELECT filePath FROM assets WHERE id = ? AND projectId = ?').get(assetIds[0], projectId) as any;
+  if (!asset) return res.status(404).json({ error: `资源 ${assetIds[0]} 不存在` });
+  const fullPath = path.join(config.dataDir, asset.filePath);
+  if (!fs.existsSync(fullPath)) return res.status(404).json({ error: `文件 ${assetIds[0]} 不存在` });
+
+  try {
+    const buffer = await fs.promises.readFile(fullPath);
+    const ext = path.extname(asset.filePath) || '.png';
+    const file = new File([buffer], `image${ext}`, { type: `image/${ext.replace('.', '')}` });
+
+    const result = await imgClient.images.edit({
+      model: imgCfg.imageModel,
+      image: files[0],
+      prompt,
+      n: 1,
+      size,
+      response_format: 'b64_json',
+    });
+
+    const b64 = result.data[0]?.b64_json;
+    if (!b64) throw new Error('编辑结果缺少 b64_json');
+
+    // 保存编辑结果
+    const assetId = uuid();
+    const assetDir = path.join(config.dataDir, 'projects', projectId, 'images');
+    fs.mkdirSync(assetDir, { recursive: true });
+    const fileName = `${assetId}.png`;
+    fs.writeFileSync(path.join(assetDir, fileName), Buffer.from(b64, 'base64'));
+
+    db.prepare(`INSERT INTO assets (id, projectId, type, title, prompt, filePath, metadata, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(assetId, projectId, 'edited', `edit_${assetIds[0]}`, prompt,
+        path.join('projects', projectId, 'images', fileName),
+        JSON.stringify({ sourceIds: assetIds, prompt, size }),
+        Date.now());
+
+    res.json({ assetId, b64 });
+  } catch (e: any) {
+    console.error('[image/edit] Error:', e);
+    res.status(500).json({ error: `编辑失败: ${e.message}` });
   }
 });
 

@@ -1,0 +1,18 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:?请设置 OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.deepseek.com/v1}
+      - CHAT_MODEL=${CHAT_MODEL:-deepseek-v4-fast}
+      - IMAGE_MODEL=${IMAGE_MODEL:-gpt-image-2}
+      - NODE_ENV=production
+      - PORT=4000
+    restart: unless-stopped

@@ -114,6 +114,29 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_snapshots_project ON snapshots(projectId);
     CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(ownerId);
 
+    CREATE TABLE IF NOT EXISTS settings (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value TEXT,
+      updatedAt INTEGER NOT NULL,
+      UNIQUE(userId, key),
+      FOREIGN KEY (userId) REFERENCES users(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS stage_outputs (
+      id TEXT PRIMARY KEY,
+      projectId TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      output TEXT NOT NULL,
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL,
+      UNIQUE(projectId, stage),
+      FOREIGN KEY (projectId) REFERENCES projects(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_stage_outputs_project ON stage_outputs(projectId);
+
     CREATE TABLE IF NOT EXISTS fragments (
       id TEXT PRIMARY KEY,
       label TEXT NOT NULL,

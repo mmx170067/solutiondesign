@@ -10,7 +10,7 @@ COPY shared/package.json ./shared/
 COPY app/package.json ./app/
 RUN npm install
 
-# 构建
+# 构建 (shared types + client)
 COPY shared/ ./shared/
 COPY app/ ./app/
 RUN npm run build
@@ -22,16 +22,17 @@ RUN apk add --no-cache fontconfig ttf-dejavu
 
 WORKDIR /app
 
-# 只复制运行所需
-COPY package.json .
+# node_modules 放在 WORKDIR 根目录（npm workspaces hoists 到根）
 COPY --from=builder /build/node_modules ./node_modules
-COPY --from=builder /build/shared ./shared
-COPY --from=builder /build/app/node_modules ./app/node_modules
+# shared 包构建产物
+COPY --from=builder /build/shared/dist ./shared/dist
+# 服务端源码（tsx 运行时编译）
 COPY --from=builder /build/app/src ./app/src
-COPY --from=builder /build/dist ./dist
+# 前端静态文件
+COPY --from=builder /build/dist/client ./dist/client
 
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=4000
 ENV DATA_DIR=/app/data
 
 EXPOSE 3000

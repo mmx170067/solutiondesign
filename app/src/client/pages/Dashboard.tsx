@@ -38,7 +38,10 @@ export default function DashboardPage({ onLogout }: Props) {
     <div style={{ padding: 32, maxWidth: 1000, margin: '0 auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
         <h1 style={{ fontSize: 28 }}>SolutionDesign</h1>
-        <button onClick={onLogout} style={logoutStyle}>退出登录</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => navigate('/settings')} style={logoutStyle}>设置</button>
+          <button onClick={onLogout} style={logoutStyle}>退出登录</button>
+        </div>
       </div>
 
       <div style={{ marginBottom: 24 }}>

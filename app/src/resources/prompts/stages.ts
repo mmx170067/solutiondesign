@@ -44,6 +44,25 @@ export const stagePrompts: Record<string, string> = {
   render: `渲染指令阶段 - 由系统执行确定性渲染。`,
 };
 
+// 结构化输出专用提示词（与 stream 对话不同，只要求输出 JSON 总结）
+export const stageStructuredPrompts: Record<string, string> = {
+  ideation: `你是资深方案顾问。回顾上面的对话历史，提取关键信息并输出结构化的方案构思总结。
+
+注意：只输出 JSON 总结，不要进行对话或提问。`,
+
+  outline: `你是专业方案架构师。基于上面的构思总结文档，生成完整的大纲结构。
+
+注意：只输出包含 nodes 数组的 JSON，不要对话。`,
+
+  content: `你是专业技术内容作家。基于大纲，为每个节点生成详细内容块。
+
+注意：只输出包含 blocks 数组的 JSON，不要对话。`,
+
+  prompts: `你是图像提示词专家。为文档内容生成英文图片提示词。
+
+注意：只输出包含 prompts 数组的 JSON，不要对话。`,
+};
+
 export const stageSchemas: Record<string, any> = {
   ideation: {
     name: 'ideation_doc',

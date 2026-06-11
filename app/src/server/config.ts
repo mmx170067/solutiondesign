@@ -11,7 +11,7 @@ function resolveDir(dir: string): string {
 }
 
 export const config = {
-  port: parseInt(process.env.PORT || '3000'),
+  port: parseInt(process.env.PORT || '4000'),
   dataDir: process.env.DATA_DIR ? resolveDir(process.env.DATA_DIR) : path.join(rootDir, 'data'),
   jwtSecret: process.env.JWT_SECRET || (() => { throw new Error('JWT_SECRET required') })(),
   openai: {

@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import LoginPage from './pages/Login.js';
 import SetupPage from './pages/Setup.js';
 import DashboardPage from './pages/Dashboard.js';
+import SettingsPage from './pages/Settings.js';
 import EditorPage from './pages/Editor.js';
 import NotFoundPage from './pages/NotFound.js';
 import { useEffect, useState } from 'react';
@@ -99,6 +100,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={user ? <Navigate to="/" /> : <LoginPage onLogin={(u: any) => setUser(u)} />} />
       <Route path="/" element={user ? <DashboardPage onLogout={() => { clearToken(); setUser(null); }} /> : <Navigate to="/login" />} />
+      <Route path="/settings" element={user ? <SettingsPage /> : <Navigate to="/login" />} />
       <Route path="/project/:id" element={user ? <EditorPage /> : <Navigate to="/login" />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

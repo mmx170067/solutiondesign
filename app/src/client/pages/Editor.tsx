@@ -11,6 +11,7 @@ import ImagePanel from '../components/ImagePanel.js';
 import FragmentPanel from '../components/FragmentPanel.js';
 import SnapshotPanel from '../components/SnapshotPanel.js';
 import TemplatePanel from '../components/TemplatePanel.js';
+import StageReview from '../components/StageReview.js';
 
 const STAGES = [
   { key: 'ideation', label: '构思', icon: '💡' },
@@ -103,13 +104,15 @@ export default function EditorPage() {
       setDocument(updatedDoc);
       hasUnsaved.current = true;
     }
+    // 保存阶段输出
+    try { await axios.put(`/api/stage/${id}/${stageKey}`, { output: data }); } catch {}
     await saveDocument(updatedDoc, false);
     await takeSnapshot(stageKey);
     setCompletedStages(prev => new Set(prev).add(currentStage));
     if (currentStage < STAGES.length - 1) {
       setCurrentStage(s => s + 1);
     }
-  }, [currentStage, document, project?.name, saveDocument, takeSnapshot]);
+  }, [currentStage, document, project?.name, saveDocument, takeSnapshot, id]);
 
   const saveCurrent = () => {
     if (document) saveDocument(document);
@@ -130,9 +133,10 @@ export default function EditorPage() {
       return <ExportPanel projectId={id!} projectName={project?.name || '方案'} />;
     }
 
-    // Stages 0-3: tabs for structure/knowledge/fragments/templates/snapshots
+    // Stages 0-3: tabs for structure/knowledge/fragments/templates/snapshots/stages
     const tabs = [
       { key: 'structure', label: '文档' },
+      { key: 'stages', label: '阶段输出' },
       { key: 'knowledge', label: '知识库' },
       { key: 'fragments', label: '片段库' },
       { key: 'templates', label: '模板' },
@@ -173,6 +177,29 @@ export default function EditorPage() {
                 />
               </div>
             </div>
+          ) : rightTab === 'stages' ? (
+            <StageReview projectId={id!} onApply={(stage, output) => {
+              // 将修正后的阶段输出应用到文档
+              if (stage === 'ideation') {
+                const updated = {
+                  meta: { ...document?.meta, title: output.title },
+                  structure: document?.structure || [],
+                  assets: document?.assets || [],
+                  stylePack: document?.stylePack || null,
+                  updatedAt: Date.now(),
+                };
+                setDocument(updated);
+                hasUnsaved.current = true;
+              } else if ((stage === 'outline' || stage === 'content') && output.nodes) {
+                const updated = { ...document, structure: output.nodes };
+                setDocument(updated);
+                hasUnsaved.current = true;
+              } else if (stage === 'prompts' && output.prompts) {
+                const updated = { ...document, prompts: output.prompts };
+                setDocument(updated);
+                hasUnsaved.current = true;
+              }
+            }} />
           ) : rightTab === 'knowledge' ? (
             <KnowledgeList projectId={id!} />
           ) : rightTab === 'fragments' ? (
@@ -232,6 +259,9 @@ export default function EditorPage() {
           <span style={{ fontSize: 12, color: saveMsg ? '#34a853' : 'transparent', transition: 'color 0.3s' }}>
             {saveMsg || '　'}
           </span>
+          <button onClick={() => navigate('/settings')} title="设置" style={{
+            background: 'none', border: 'none', cursor: 'pointer', fontSize: 16, padding: '2px 4px', color: '#666',
+          }}>⚙️</button>
           <button onClick={saveCurrent} disabled={saving} style={{
             ...btnPrimary, opacity: saving ? 0.6 : 1,
           }}>
