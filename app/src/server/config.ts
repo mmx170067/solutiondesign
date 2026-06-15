@@ -18,10 +18,23 @@ export const config = {
     baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
     apiKey: process.env.OPENAI_API_KEY || (() => { throw new Error('OPENAI_API_KEY required') })(),
     chatModel: process.env.CHAT_MODEL || 'gpt-4o',
-    imageModel: process.env.IMAGE_MODEL || 'gpt-image-2',
   },
-  search: {
-    provider: process.env.SEARCH_PROVIDER || 'bocha',
-    apiKey: process.env.SEARCH_API_KEY || '',
+  maxTokens: parseInt(process.env.MAX_TOKENS || '65535'),
+  contextWindow: parseInt(process.env.CONTEXT_WINDOW || '256000'),
+  enableWebSearch: process.env.ENABLE_WEB_SEARCH !== 'false',
+  template: process.env.TEMPLATE || '1',
+  editableFile: {
+    baseURL: process.env.EDITABLE_FILE_BASE_URL || process.env.IMAGE_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+    apiKey: process.env.EDITABLE_FILE_API_KEY || process.env.IMAGE_API_KEY || process.env.OPENAI_API_KEY || '',
+  },
+  image: {
+    provider: (process.env.IMAGE_PROVIDER as 'openai' | 'gemini') || 'openai',
+    baseURL: process.env.IMAGE_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+    apiKey: process.env.IMAGE_API_KEY || process.env.OPENAI_API_KEY || '',
+    model: process.env.IMAGE_MODEL || '',
+    size: process.env.IMAGE_SIZE || '1024x1024',
+    quality: (process.env.IMAGE_QUALITY as 'standard' | 'hd') || 'standard',
+    resolution: process.env.IMAGE_RESOLUTION || '2K',
+    aspectRatio: process.env.IMAGE_ASPECT_RATIO || '16:9',
   },
 };

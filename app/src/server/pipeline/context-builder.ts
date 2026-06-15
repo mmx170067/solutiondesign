@@ -1,66 +1,93 @@
-import type { ContextBundle } from '@solutiondesign/shared';
-import { db } from '../storage/database.js';
+import { db, STAGES } from '../storage/database.js';
 
-export async function buildContext(projectId: string, stage: string): Promise<ContextBundle> {
-  // 1. 项目画像
+interface ContextResult {
+  profile: any;
+  history: { role: string; content: string }[];
+  priorOutputs: string;
+  refOutputs: string[];
+  targetNodeIds?: string[];
+}
+
+function filterChaptersByIds(chapters: any[], targetIds: Set<string>): any[] {
+  return chapters.filter((c: any) => targetIds.has(c.id));
+}
+
+export async function buildContext(
+  documentId: string,
+  projectId: string,
+  docType: string,
+  currentStage: string,
+  targetNodeIds?: string[]
+): Promise<ContextResult> {
   const projectRow = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as any;
   const profile = projectRow ? JSON.parse(projectRow.profile) : null;
 
-  // 2. 风格包
-  const stylePack = projectRow?.stylePack ? JSON.parse(projectRow.stylePack) : null;
-
-  // 3. 当前文档
-  const docRow = db.prepare('SELECT content FROM documents WHERE projectId = ?').get(projectId) as any;
-  const document = docRow ? JSON.parse(docRow.content) : null;
-
-  // 4. 最近聊天历史（最近 10 条）
   const historyRows = db.prepare(
-    `SELECT role, content FROM chat_history WHERE projectId = ? ORDER BY createdAt DESC LIMIT 10`
-  ).all(projectId) as any[];
-  const history = historyRows.reverse();
+    'SELECT role, content FROM chat_history WHERE documentId = ? AND stage = ? ORDER BY createdAt ASC'
+  ).all(documentId, currentStage) as any[];
+  const history = historyRows.slice(-20);
 
-  // 5. 知识库检索（基于当前阶段的关键词）
-  const stageKeywords = extractStageKeywords(stage);
-  let knowledge: any[] = [];
-  if (stageKeywords.length > 0) {
-    const placeholders = [projectId, ...stageKeywords];
-    const query = `
-      SELECT DISTINCT kc.* FROM knowledge_chunks kc
-      JOIN knowledge_index ki ON ki.chunkId = kc.id
-      WHERE kc.projectId = ? AND ki.keyword IN (${stageKeywords.map(() => '?').join(',')})
-      LIMIT 15
-    `;
-    knowledge = db.prepare(query).all(...placeholders) as any[];
-  }
-
-  // 6. 如果知识不足，尝试用文档内容关键词补充
-  if (knowledge.length < 3 && document) {
-    const docText = JSON.stringify(document);
-    const words = docText.match(/[\u4e00-\u9fa5]{2,6}/g) || [];
-    const topWords = [...new Set(words)].slice(0, 10);
-    if (topWords.length > 0) {
-      const placeholders = [projectId, ...topWords];
-      const query = `
-        SELECT DISTINCT kc.* FROM knowledge_chunks kc
-        JOIN knowledge_index ki ON ki.chunkId = kc.id
-        WHERE kc.projectId = ? AND ki.keyword IN (${topWords.map(() => '?').join(',')})
-        LIMIT 10
-      `;
-      knowledge = db.prepare(query).all(...placeholders) as any[];
+  const currentIdx = STAGES.indexOf(currentStage as any);
+  const priorStages = currentIdx > 0 ? STAGES.slice(0, currentIdx) : [];
+  const targetSet = targetNodeIds?.length ? new Set(targetNodeIds) : null;
+  const priorParts: string[] = [];
+  for (const s of priorStages) {
+    const row = db.prepare(
+      'SELECT output FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
+    ).get(documentId, s) as any;
+    if (row) {
+      let parsed = JSON.parse(row.output);
+      if (targetSet) {
+        if (s === 'outline' && parsed.chapters) {
+          parsed = { ...parsed, chapters: filterChaptersByIds(parsed.chapters, targetSet) };
+        }
+      }
+      let str = JSON.stringify(parsed, null, 2);
+      if (str.length > 8000) {
+        const truncated = str.slice(0, 8000);
+        const lastBrace = truncated.lastIndexOf('}');
+        str = lastBrace >= 0 ? truncated.slice(0, lastBrace + 1) : truncated;
+      }
+      priorParts.push(`=== ${s} 阶段输出 ===\n${str}`);
     }
   }
 
-  return { profile, stylePack, document, history, knowledge, totalTokens: 0 };
-}
+  // 包含当前阶段已有产出（方便刷新/补全时 AI 了解已有内容）
+  const currentRow = db.prepare(
+    'SELECT output FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
+  ).get(documentId, currentStage) as any;
+  if (currentRow) {
+    let parsed = JSON.parse(currentRow.output);
+    let str = typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2);
+    if (str.length > 8000) {
+      str = str.slice(0, 8000);
+    }
+    priorParts.push(`=== 当前阶段已有输出 (${currentStage}) ===\n${str}`);
+  }
 
-function extractStageKeywords(stage: string): string[] {
-  const stageKeywordMap: Record<string, string[]> = {
-    ideation: ['需求', '背景', '目标', '痛点', '约束', 'scope'],
-    outline: ['大纲', '结构', '章节', '框架', '目录', 'outline', 'structure'],
-    content: ['内容', '文档', '方案', '设计', '实施', '细节'],
-    prompts: ['图片', '图像', 'prompt', '视觉', '风格', '配色'],
-    images: ['图片', '图像', '生成', '风格'],
-    render: ['排版', '格式', '导出', '模板', '样式'],
-  };
-  return stageKeywordMap[stage] || [];
+  // 跨文档引用
+  const refRows = db.prepare(
+    'SELECT refDocumentId, refStage, refVersion FROM document_refs WHERE documentId = ?'
+  ).all(documentId) as any[];
+  const refOutputs: string[] = [];
+  for (const ref of refRows) {
+    const row = db.prepare(
+      'SELECT output, version FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
+    ).get(ref.refDocumentId, ref.refStage ?? 'ideation') as any;
+    if (row) {
+      const parsed = JSON.parse(row.output);
+      const refDoc = db.prepare('SELECT title, docType FROM project_documents WHERE id = ?').get(ref.refDocumentId) as any;
+      let refStr = JSON.stringify(parsed, null, 2);
+      if (refStr.length > 1500) {
+        const refTrunc = refStr.slice(0, 1500);
+        const refBrace = refTrunc.lastIndexOf('}');
+        refStr = refBrace >= 0 ? refTrunc.slice(0, refBrace + 1) : refTrunc;
+      }
+      refOutputs.push(
+        `[引用] ${refDoc?.title || '未知文档'} (${refDoc?.docType}) — ${ref.refStage} 阶段:\n${refStr}`
+      );
+    }
+  }
+
+  return { profile, history, priorOutputs: priorParts.join('\n\n'), refOutputs, targetNodeIds: targetNodeIds || undefined };
 }

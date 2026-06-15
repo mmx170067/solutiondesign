@@ -8,15 +8,15 @@ import { initDatabase } from './storage/database.js';
 import { errorHandler } from './middleware/error.js';
 import { authRouter } from './routes/auth.js';
 import { chatRouter } from './routes/chat.js';
-import { imageRouter } from './routes/image.js';
-import { renderRouter } from './routes/render.js';
-import { templateRouter } from './routes/template.js';
 import { projectRouter } from './routes/project.js';
-import { knowledgeRouter } from './routes/knowledge.js';
 import { stageRouter } from './routes/stage.js';
-import { humanizeRouter } from './routes/humanize.js';
-import { fragmentRouter } from './routes/fragment.js';
+import { renderRouter } from './routes/render.js';
 import { settingsRouter } from './routes/settings.js';
+import { debugRouter } from './routes/debug.js';
+import { nodeStatusRouter } from './routes/node-status.js';
+import { imageRouter } from './routes/image.js';
+import { psdRouter } from './routes/psd.js';
+import { pptRouter } from './routes/ppt.js';
 import { authMiddleware } from './middleware/auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -24,7 +24,10 @@ const __dirname = path.dirname(__filename);
 
 // 确保数据目录存在
 fs.mkdirSync(config.dataDir, { recursive: true });
-fs.mkdirSync(path.join(config.dataDir, 'uploads'), { recursive: true });
+fs.mkdirSync(path.join(config.dataDir, 'uploads', 'images'), { recursive: true });
+fs.mkdirSync(path.join(config.dataDir, 'uploads', 'logos'), { recursive: true });
+fs.mkdirSync(path.join(config.dataDir, 'uploads', 'psd'), { recursive: true });
+fs.mkdirSync(path.join(config.dataDir, 'uploads', 'ppt'), { recursive: true });
 fs.mkdirSync(path.join(config.dataDir, 'projects'), { recursive: true });
 fs.mkdirSync(path.join(config.dataDir, 'db'), { recursive: true });
 
@@ -42,15 +45,15 @@ app.use('/api/auth', authRouter);
 
 // 需要认证的路由
 app.use('/api/chat', authMiddleware, chatRouter);
-app.use('/api/image', authMiddleware, imageRouter);
-app.use('/api/render', authMiddleware, renderRouter);
-app.use('/api/template', authMiddleware, templateRouter);
 app.use('/api/project', authMiddleware, projectRouter);
-app.use('/api/knowledge', authMiddleware, knowledgeRouter);
-app.use('/api/humanize', authMiddleware, humanizeRouter);
-app.use('/api/fragment', authMiddleware, fragmentRouter);
-app.use('/api/settings', authMiddleware, settingsRouter);
 app.use('/api/stage', authMiddleware, stageRouter);
+app.use('/api/render', authMiddleware, renderRouter);
+app.use('/api/settings', authMiddleware, settingsRouter);
+app.use('/api/debug', authMiddleware, debugRouter);
+app.use('/api/node-status', authMiddleware, nodeStatusRouter);
+app.use('/api/image', authMiddleware, imageRouter);
+app.use('/api/psd', authMiddleware, psdRouter);
+app.use('/api/ppt', authMiddleware, pptRouter);
 
 // 开发模式: 代理 Vite 前端
 // 生产模式: 提供静态文件
@@ -79,7 +82,6 @@ app.use(errorHandler);
 app.listen(config.port, () => {
   console.log(`\n  🚀 SolutionDesign v1.0`);
   console.log(`  📡 Server: http://localhost:${config.port}`);
-  console.log(`  ⚙️  Chat Model (default): ${config.openai.chatModel}`);
-  console.log(`  🖼️  Image Model (default): ${config.openai.imageModel}`);
+  console.log(`  ⚙️  Model: ${config.openai.chatModel}`);
   console.log(`  📁 Data: ${config.dataDir}\n`);
 });

@@ -5,6 +5,11 @@ import path from 'path';
 export default defineConfig({
   plugins: [react()],
   root: path.resolve(__dirname, '.'),
+  resolve: {
+    alias: {
+      '@solutiondesign/shared': path.resolve(__dirname, '../shared/src'),
+    },
+  },
   build: {
     outDir: '../dist/client',
     emptyOutDir: true,

@@ -2,7 +2,10 @@
   "name": "solutiondesign",
   "version": "1.0.0",
   "private": true,
-  "workspaces": ["shared", "app"],
+  "workspaces": [
+    "shared",
+    "app"
+  ],
   "scripts": {
     "dev": "npm --workspace=app run dev",
     "build": "npm --workspace=app run build",
@@ -13,5 +16,8 @@
   },
   "devDependencies": {
     "typescript": "^5.5.0"
+  },
+  "dependencies": {
+    "esbuild": "^0.21.5"
   }
 }

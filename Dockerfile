@@ -35,7 +35,7 @@ ENV NODE_ENV=production
 ENV PORT=4000
 ENV DATA_DIR=/app/data
 
-EXPOSE 3000
+EXPOSE 4000
 
 VOLUME ["/app/data"]
 

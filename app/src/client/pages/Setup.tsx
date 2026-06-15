@@ -26,39 +26,31 @@ export default function SetupPage() {
   };
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#f5f5f5' }}>
-      <div style={{ background: 'white', padding: 40, borderRadius: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.1)', width: 400 }}>
-        <h1 style={{ marginBottom: 24, textAlign: 'center', fontSize: 24 }}>SolutionDesign</h1>
-        <h2 style={{ marginBottom: 20, textAlign: 'center', fontSize: 16, color: '#666' }}>首次使用，请创建管理员账号</h2>
+    <div className="flex items-center justify-center h-screen bg-gray-100">
+      <div className="bg-white p-10 rounded-lg shadow-md w-[400px]">
+        <h1 className="mb-6 text-center text-2xl font-bold text-gray-800">方案设计</h1>
+        <h2 className="mb-5 text-center text-base text-gray-500">首次使用，请创建管理员账号</h2>
         <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', marginBottom: 4, fontSize: 14, color: '#333' }}>用户名 *</label>
-            <input value={username} onChange={e => setUsername(e.target.value)} style={inputStyle} placeholder="输入用户名" required />
+          <div className="mb-4">
+            <label className="block mb-1 text-sm text-gray-700">用户名 *</label>
+            <input value={username} onChange={e => setUsername(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded text-sm outline-none box-border" placeholder="输入用户名" required />
           </div>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', marginBottom: 4, fontSize: 14, color: '#333' }}>邮箱（选填）</label>
-            <input value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} placeholder="email@example.com" type="email" />
+          <div className="mb-4">
+            <label className="block mb-1 text-sm text-gray-700">邮箱（选填）</label>
+            <input value={email} onChange={e => setEmail(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded text-sm outline-none box-border" placeholder="email@example.com" type="email" />
           </div>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', marginBottom: 4, fontSize: 14, color: '#333' }}>密码 *</label>
-            <input value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} type="password" placeholder="至少 6 个字符" required />
+          <div className="mb-4">
+            <label className="block mb-1 text-sm text-gray-700">密码 *</label>
+            <input value={password} onChange={e => setPassword(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded text-sm outline-none box-border" type="password" placeholder="至少 6 个字符" required />
           </div>
-          <div style={{ marginBottom: 20 }}>
-            <label style={{ display: 'block', marginBottom: 4, fontSize: 14, color: '#333' }}>确认密码 *</label>
-            <input value={confirm} onChange={e => setConfirm(e.target.value)} style={inputStyle} type="password" placeholder="再次输入密码" required />
+          <div className="mb-5">
+            <label className="block mb-1 text-sm text-gray-700">确认密码 *</label>
+            <input value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full px-3 py-2 border border-gray-300 rounded text-sm outline-none box-border" type="password" placeholder="再次输入密码" required />
           </div>
-          {error && <div style={{ color: '#e53935', marginBottom: 12, fontSize: 14 }}>{error}</div>}
-          <button type="submit" style={buttonStyle}>创建管理员</button>
+          {error && <div className="text-red-500 text-sm mb-3">{error}</div>}
+          <button type="submit" className="w-full py-2.5 bg-blue-600 text-white rounded text-sm font-medium cursor-pointer border-none hover:bg-blue-700">创建管理员</button>
         </form>
       </div>
     </div>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '8px 12px', border: '1px solid #ddd', borderRadius: 4, fontSize: 14, outline: 'none', boxSizing: 'border-box',
-};
-
-const buttonStyle: React.CSSProperties = {
-  width: '100%', padding: '10px', background: '#1a73e8', color: 'white', border: 'none', borderRadius: 4, fontSize: 15, cursor: 'pointer', fontWeight: 500,
-};

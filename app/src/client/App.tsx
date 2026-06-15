@@ -3,17 +3,18 @@ import LoginPage from './pages/Login.js';
 import SetupPage from './pages/Setup.js';
 import DashboardPage from './pages/Dashboard.js';
 import SettingsPage from './pages/Settings.js';
+import DebugLogsPage from './pages/DebugLogs.js';
 import EditorPage from './pages/Editor.js';
+import SlideEditorPage from './pages/SlideEditor.js';
 import NotFoundPage from './pages/NotFound.js';
+import { ToastProvider } from './components/Toast.js';
 import { useEffect, useState } from 'react';
 import axios from 'axios';
 
 axios.defaults.withCredentials = true;
 const TOKEN_KEY = 'sd_access_token';
 
-function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
-}
+function getToken() { return localStorage.getItem(TOKEN_KEY); }
 
 function setToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token);
@@ -37,22 +38,14 @@ export default function App() {
     const check = async () => {
       try {
         const status = await axios.get('/api/auth/status');
-        if (status.data.needsSetup) {
-          setNeedsSetup(true);
-          setReady(true);
-          return;
-        }
+        if (status.data.needsSetup) { setNeedsSetup(true); setReady(true); return; }
         const token = getToken();
         if (token) {
           setToken(token);
           try {
             const verify = await axios.post('/api/auth/verify');
-            if (verify.data.valid) {
-              setUser(verify.data.user);
-            }
-          } catch {
-            clearToken();
-          }
+            if (verify.data.valid) setUser(verify.data.user);
+          } catch { clearToken(); }
         }
       } catch (e: any) {
         if (e.code === 'ERR_NETWORK' || e.message?.includes('Network Error')) {
@@ -67,25 +60,17 @@ export default function App() {
   }, []);
 
   if (!ready) {
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        <p style={{ color: '#999', fontSize: 16 }}>加载中...</p>
-      </div>
-    );
+    return <div className="flex items-center justify-center h-screen"><p className="text-gray-400 text-base">加载中...</p></div>;
   }
 
   if (connError) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: '#fafafa' }}>
-        <div style={{ textAlign: 'center' }}>
-          <h2 style={{ fontSize: 20, color: '#e53935', marginBottom: 12 }}>连接失败</h2>
-          <p style={{ color: '#666', fontSize: 14, marginBottom: 20 }}>{connError}</p>
-          <button
-            onClick={() => window.location.reload()}
-            style={{
-              padding: '8px 24px', background: '#1a73e8', color: 'white', border: 'none',
-              borderRadius: 6, fontSize: 14, cursor: 'pointer',
-            }}
+      <div className="flex items-center justify-center h-screen bg-gray-50">
+        <div className="text-center">
+          <h2 className="text-xl text-red-500 mb-3 font-semibold">连接失败</h2>
+          <p className="text-gray-500 text-sm mb-5">{connError}</p>
+          <button onClick={() => window.location.reload()}
+            className="px-6 py-2 bg-blue-600 text-white rounded text-sm cursor-pointer border-none hover:bg-blue-700"
           >重试</button>
         </div>
       </div>
@@ -97,12 +82,17 @@ export default function App() {
   }
 
   return (
-    <Routes>
-      <Route path="/login" element={user ? <Navigate to="/" /> : <LoginPage onLogin={(u: any) => setUser(u)} />} />
-      <Route path="/" element={user ? <DashboardPage onLogout={() => { clearToken(); setUser(null); }} /> : <Navigate to="/login" />} />
-      <Route path="/settings" element={user ? <SettingsPage /> : <Navigate to="/login" />} />
-      <Route path="/project/:id" element={user ? <EditorPage /> : <Navigate to="/login" />} />
-      <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+    <ToastProvider>
+      <Routes>
+        <Route path="/login" element={user ? <Navigate to="/" /> : <LoginPage onLogin={(u: any) => setUser(u)} />} />
+        <Route path="/" element={user ? <DashboardPage onLogout={() => { clearToken(); setUser(null); }} /> : <Navigate to="/login" />} />
+        <Route path="/settings" element={user ? <SettingsPage /> : <Navigate to="/login" />} />
+        <Route path="/debug" element={user ? <DebugLogsPage /> : <Navigate to="/login" />} />
+        <Route path="/project/:id" element={user ? <EditorPage /> : <Navigate to="/login" />} />
+        <Route path="/project/:id/slides" element={user ? <SlideEditorPage /> : <Navigate to="/login" />} />
+        <Route path="/project/:id/slides/:documentId" element={user ? <SlideEditorPage /> : <Navigate to="/login" />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </ToastProvider>
   );
 }
