@@ -32,14 +32,21 @@ function toGeminiMessages(messages: { role: string; content: string }[]): { syst
     ? { parts: systemMsgs.map(m => ({ text: m.content })) }
     : undefined;
 
-  const contents = messages
-    .filter(m => m.role === 'user' || m.role === 'assistant')
-    .map(m => ({
-      role: m.role === 'assistant' ? 'model' as const : 'user' as const,
-      parts: [{ text: m.content }],
-    }));
+  const nonSystem = messages.filter(m => m.role === 'user' || m.role === 'assistant');
 
-  return { systemInstruction, contents };
+  // Merge consecutive same-role messages (Gemini API requirement)
+  const merged: { role: 'user' | 'model'; parts: { text: string }[] }[] = [];
+  for (const m of nonSystem) {
+    const geminiRole = m.role === 'assistant' ? 'model' as const : 'user' as const;
+    const last = merged[merged.length - 1];
+    if (last && last.role === geminiRole) {
+      last.parts.push({ text: m.content });
+    } else {
+      merged.push({ role: geminiRole, parts: [{ text: m.content }] });
+    }
+  }
+
+  return { systemInstruction, contents: merged };
 }
 
 const GEMINI_STREAM_URL = (baseUrl: string, model: string) =>
@@ -168,8 +175,8 @@ async function doGeminiCall(
   schemaObj?: any,
   existingLogId?: string,
 ): Promise<any> {
-  const baseUrl = cfg.chatBaseUrl || cfg.imageBaseUrl;
-  const apiKey = cfg.chatApiKey || cfg.imageApiKey;
+  const baseUrl = cfg.openaiBaseUrl || cfg.imageBaseUrl;
+  const apiKey = cfg.openaiApiKey || cfg.imageApiKey;
   const logId = existingLogId || addLog({ action: 'structured', status: 'pending', messages: msgs, model, provider: 'gemini' });
   const startTime = Date.now();
   const tiers: { tier: number; status: string; error?: string }[] = [];
@@ -216,7 +223,7 @@ async function doGeminiCall(
     const body: any = { contents: c2, generationConfig: { temperature: 0.3, maxOutputTokens: cfg.maxTokens, responseMimeType: 'application/json' } };
     if (si2) body.systemInstruction = si2;
 
-    const response = await geminiFetch(cfg.imageBaseUrl, cfg.imageApiKey, model, body);
+    const response = await geminiFetch(baseUrl, apiKey, model, body);
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
       throw new Error(`Gemini API (JSON): ${response.status} ${errText.slice(0, 200)}`);
@@ -244,7 +251,7 @@ async function doGeminiCall(
     const body: any = { contents: c3, generationConfig: { temperature: 0.3, maxOutputTokens: cfg.maxTokens } };
     if (si3) body.systemInstruction = si3;
 
-    const response = await geminiFetch(cfg.imageBaseUrl, cfg.imageApiKey, model, body);
+    const response = await geminiFetch(baseUrl, apiKey, model, body);
     if (!response.ok) {
       const errText = await response.text().catch(() => '');
       throw new Error(`Gemini API (plain): ${response.status} ${errText.slice(0, 200)}`);
@@ -272,8 +279,8 @@ async function doGeminiCall(
 export async function* chatStream(messages: { role: string; content: string }[], userId?: string): AsyncGenerator<string> {
   const cfg = getRuntimeConfig(userId);
   const model = cfg.chatModel;
-  const baseUrl = cfg.chatBaseUrl || cfg.imageBaseUrl;
-  const apiKey = cfg.chatApiKey || cfg.imageApiKey;
+  const baseUrl = cfg.openaiBaseUrl || cfg.imageBaseUrl;
+  const apiKey = cfg.openaiApiKey || cfg.imageApiKey;
 
   let finalMessages = messages;
   if (cfg.enableWebSearch) {
@@ -301,6 +308,7 @@ export async function* chatStream(messages: { role: string; content: string }[],
   const timeout = setTimeout(() => controller.abort(), 120000);
 
   let fullContent = '';
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   try {
     const url = `${baseUrl.replace(/\/$/, '')}/models/${model}:streamGenerateContent?alt=sse`;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -315,7 +323,7 @@ export async function* chatStream(messages: { role: string; content: string }[],
       throw new Error(`Gemini stream API: ${response.status} ${errText.slice(0, 200)}`);
     }
 
-    const reader = response.body?.getReader();
+    reader = response.body?.getReader() ?? null;
     if (!reader) throw new Error('Gemini stream 无响应体');
 
     const decoder = new TextDecoder();
@@ -351,8 +359,11 @@ export async function* chatStream(messages: { role: string; content: string }[],
     updateLog(logId, { status: isTimeout ? 'timeout' : 'error', error: e.message, durationMs: Date.now() - startTime });
     console.error('[Gemini chatStream] Error:', e.message);
     throw e;
+  } finally {
+    if (reader) { try { reader.releaseLock(); } catch {} }
+    clearTimeout(timeout);
+    try { controller.abort(); } catch {}
   }
-  clearTimeout(timeout);
 }
 
 export async function chatStructured(messages: { role: string; content: string }[], schema: any, userId?: string): Promise<any> {

@@ -10,8 +10,17 @@ export const psdRouter = Router();
 
 const imagesDir = path.join(config.dataDir, 'uploads', 'images');
 
+function checkDocOwnership(documentId: string, userId: string): boolean {
+  const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(documentId) as any;
+  if (!doc) return false;
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+  return project?.ownerId === userId;
+}
+
 function loadImageBase64(relativePath: string): string | null {
   const fullPath = path.join(imagesDir, relativePath);
+  const normalizedBase = path.resolve(imagesDir) + path.sep;
+  if (!path.resolve(fullPath).startsWith(normalizedBase)) return null;
   if (!fs.existsSync(fullPath)) return null;
   const buf = fs.readFileSync(fullPath);
   return `data:image/png;base64,${buf.toString('base64')}`;
@@ -24,6 +33,7 @@ psdRouter.post('/generate', async (req: AuthRequest, res) => {
     if (!documentId || slideIndex === undefined) {
       return res.status(400).json({ error: 'documentId, slideIndex 必填' });
     }
+    if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
 
     let base64Images: string[] = [];
 
@@ -56,7 +66,7 @@ psdRouter.post('/generate', async (req: AuthRequest, res) => {
     }, req.user?.id);
 
     const taskId = result.taskId || result.id;
-    const now = new Date().toISOString();
+    const now = Date.now();
     db.prepare(`
       INSERT INTO psd_tasks (id, documentId, slideIndex, status, createdAt, updatedAt, rawResult)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -75,7 +85,7 @@ psdRouter.get('/status/:taskId', async (req: AuthRequest, res) => {
     const { taskId } = req.params;
     const task = await pollPsdTask(taskId, req.user?.id);
 
-    const now = new Date().toISOString();
+    const now = Date.now();
     db.prepare(`
       UPDATE psd_tasks SET status = ?, updatedAt = ?, rawResult = ? WHERE id = ?
     `).run(task.status || 'unknown', now, JSON.stringify(task), taskId);
@@ -96,6 +106,7 @@ psdRouter.get('/status/:taskId', async (req: AuthRequest, res) => {
 
 // 获取 PSD 任务历史
 psdRouter.get('/history/:documentId', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const rows = db.prepare(
     'SELECT * FROM psd_tasks WHERE documentId = ? ORDER BY createdAt DESC LIMIT 10'
   ).all(req.params.documentId) as any[];
@@ -103,7 +114,7 @@ psdRouter.get('/history/:documentId', (req: AuthRequest, res) => {
   res.json({
     tasks: rows.map(r => ({
       ...r,
-      rawResult: JSON.parse(r.rawResult || '{}'),
+      rawResult: (() => { try { return JSON.parse(r.rawResult || '{}'); } catch { return {}; } })(),
     })),
   });
 });

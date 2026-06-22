@@ -3,14 +3,6 @@ import path from 'path';
 import fs from 'fs';
 import { config } from '../config.js';
 
-const dbDir = path.join(config.dataDir, 'db');
-fs.mkdirSync(dbDir, { recursive: true });
-
-const dbPath = path.join(dbDir, 'solutiondesign.db');
-export const db = new Database(dbPath);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-
 export const DOC_TYPES = [
   'visit_report', 'opportunity_assessment', 'solution_concept', 'bidding',
   'presentation_script', 'clarification_letter', 'quotation',
@@ -30,6 +22,14 @@ export const DOC_CATEGORIES: Record<string, DocType[]> = {
 
 export const STAGES = ['ideation', 'outline', 'content', 'prompts', 'export'] as const;
 export type Stage = typeof STAGES[number];
+
+const dbDir = path.join(config.dataDir, 'db');
+fs.mkdirSync(dbDir, { recursive: true });
+
+const dbPath = path.join(dbDir, 'solutiondesign.db');
+export const db = new Database(dbPath);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
 
 export function initDatabase() {
   db.exec(`
@@ -180,8 +180,8 @@ export function initDatabase() {
       documentId TEXT NOT NULL,
       slideIndex INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued',
-      createdAt TEXT NOT NULL,
-      updatedAt TEXT NOT NULL,
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL,
       rawResult TEXT,
       FOREIGN KEY (documentId) REFERENCES project_documents(id) ON DELETE CASCADE
     );
@@ -191,8 +191,8 @@ export function initDatabase() {
       documentId TEXT NOT NULL,
       slideIndex INTEGER NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued',
-      createdAt TEXT NOT NULL,
-      updatedAt TEXT NOT NULL,
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL,
       rawResult TEXT,
       FOREIGN KEY (documentId) REFERENCES project_documents(id) ON DELETE CASCADE
     );
@@ -205,20 +205,26 @@ export function initDatabase() {
   `);
 
   // 迁移：为现有表增加 parentId 列（已存在则静默跳过）
-  try { db.exec('ALTER TABLE project_documents ADD COLUMN parentId TEXT REFERENCES project_documents(id) ON DELETE SET NULL'); } catch {}
+  try { db.exec('ALTER TABLE project_documents ADD COLUMN parentId TEXT REFERENCES project_documents(id) ON DELETE SET NULL'); } catch (e: any) {
+    if (!e.message?.includes('duplicate column')) throw e;
+  }
 
   // 迁移：isDefault 列
-  try { db.exec('ALTER TABLE slide_masters ADD COLUMN isDefault INTEGER NOT NULL DEFAULT 0'); } catch {}
+  try { db.exec('ALTER TABLE slide_masters ADD COLUMN isDefault INTEGER NOT NULL DEFAULT 0'); } catch (e: any) {
+    if (!e.message?.includes('duplicate column')) throw e;
+  }
 
   // 单独创建 parentId 索引（必须在列存在之后）
   db.exec('CREATE INDEX IF NOT EXISTS idx_project_docs_parent ON project_documents(parentId)');
 
   // 清理旧表
   for (const t of ['snapshots', 'knowledge_chunks', 'knowledge_index', 'templates', 'fragments', 'assets']) {
-    try { db.exec(`DROP TABLE IF EXISTS ${t}`); } catch {}
+    db.exec(`DROP TABLE IF EXISTS ${t}`);
   }
-  try { db.exec('DROP TABLE IF EXISTS documents'); } catch {}
-  try { db.exec('ALTER TABLE projects DROP COLUMN refImage'); } catch {}
+  db.exec('DROP TABLE IF EXISTS documents');
+  try { db.exec('ALTER TABLE projects DROP COLUMN refImage'); } catch (e: any) {
+    if (!e.message?.includes('no such column') && !e.message?.includes('not found')) throw e;
+  }
   try { db.exec('DROP INDEX IF EXISTS idx_chat_project_stage'); } catch {}
   try { db.exec('DROP INDEX IF EXISTS idx_stage_outputs_project'); } catch {}
 }

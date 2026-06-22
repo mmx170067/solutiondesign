@@ -52,16 +52,16 @@ export function getRuntimeConfig(userId?: string): RuntimeConfig {
       case 'openai_base_url': base.openaiBaseUrl = row.value; break;
       case 'openai_api_key': base.openaiApiKey = row.value; break;
       case 'chat_model': base.chatModel = row.value; break;
-      case 'max_tokens': base.maxTokens = parseInt(row.value) || base.maxTokens; break;
-      case 'context_window': base.contextWindow = parseInt(row.value) || base.contextWindow; break;
+      case 'max_tokens': { const n = parseInt(row.value); base.maxTokens = Number.isFinite(n) ? n : base.maxTokens; break; }
+      case 'context_window': { const n = parseInt(row.value); base.contextWindow = Number.isFinite(n) ? n : base.contextWindow; break; }
       case 'enable_web_search': base.enableWebSearch = row.value === 'true'; break;
       case 'template': base.template = row.value; break;
-      case 'image_provider': base.imageProvider = row.value as 'openai' | 'gemini'; break;
+      case 'image_provider': base.imageProvider = ['openai', 'gemini'].includes(row.value) ? (row.value as 'openai' | 'gemini') : base.imageProvider; break;
       case 'image_base_url': base.imageBaseUrl = row.value; break;
       case 'image_api_key': base.imageApiKey = row.value; break;
       case 'image_model': base.imageModel = row.value; break;
       case 'image_size': base.imageSize = row.value; break;
-      case 'image_quality': base.imageQuality = row.value as 'standard' | 'hd'; break;
+      case 'image_quality': base.imageQuality = ['standard', 'hd'].includes(row.value) ? (row.value as 'standard' | 'hd') : base.imageQuality; break;
       case 'image_resolution': base.imageResolution = row.value; break;
       case 'image_aspect_ratio': base.imageAspectRatio = row.value; break;
       case 'editable_file_base_url': base.editableFileBaseUrl = row.value; break;

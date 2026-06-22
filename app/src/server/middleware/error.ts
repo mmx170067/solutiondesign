@@ -9,9 +9,8 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
   });
 }
 
-// 包装异步路由处理函数，自动捕获异常
-export function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) {
-  return (req: Request, res: Response, next: NextFunction) => {
+export function asyncHandler(fn: (req: any, res: Response, next: NextFunction) => Promise<any>) {
+  return (req: any, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
 }

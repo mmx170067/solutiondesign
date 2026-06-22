@@ -9,9 +9,17 @@ import { addLog, updateLog } from '../pipeline/debug-logger.js';
 
 export const chatRouter = Router();
 
+function checkDocOwnership(documentId: string, userId: string): boolean {
+  const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(documentId) as any;
+  if (!doc) return false;
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+  return project?.ownerId === userId;
+}
+
 chatRouter.post('/stream', async (req: AuthRequest, res) => {
   const { documentId, message, stage = 'ideation', targetNodeIds, fullContext } = req.body;
   if (!documentId || !message) return res.status(400).json({ error: 'documentId 和 message 必填' });
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
 
   const doc = db.prepare('SELECT * FROM project_documents WHERE id = ?').get(documentId) as any;
   if (!doc) return res.status(404).json({ error: '文档不存在' });
@@ -67,6 +75,7 @@ chatRouter.post('/structured', async (req: AuthRequest, res) => {
   const { documentId, stage = 'ideation', userInput, targetNodeIds, slideConfig } = req.body;
   if (!documentId) return res.status(400).json({ error: 'documentId 必填' });
   if (stage === 'content') return res.status(400).json({ error: '内容阶段使用流式聊天生成，无需结构化调用' });
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
 
   const doc = db.prepare('SELECT * FROM project_documents WHERE id = ?').get(documentId) as any;
   if (!doc) return res.status(404).json({ error: '文档不存在' });
@@ -122,6 +131,8 @@ chatRouter.get('/prompt/:docType/:stage', (req: AuthRequest, res) => {
 chatRouter.post('/message', (req: AuthRequest, res) => {
   const { documentId, stage, role, content } = req.body;
   if (!documentId || !stage || !role || !content) return res.status(400).json({ error: 'documentId, stage, role, content 必填' });
+  if (!['user', 'assistant', 'system'].includes(role)) return res.status(400).json({ error: 'role 必须为 user, assistant 或 system' });
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const id = uuid();
   db.prepare('INSERT INTO chat_history (id, documentId, stage, role, content, createdAt) VALUES (?, ?, ?, ?, ?, ?)')
     .run(id, documentId, stage, role, content, Date.now());
@@ -133,6 +144,7 @@ chatRouter.post('/structured-batch', async (req: AuthRequest, res) => {
   const { documentId, stage = 'prompts', nodeIds, userInput, slideConfig } = req.body;
   if (!documentId || !nodeIds?.length) return res.status(400).json({ error: 'documentId 和 nodeIds 必填' });
   if (stage === 'content') return res.status(400).json({ error: '内容阶段使用流式聊天生成，无需结构化调用' });
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
 
   const doc = db.prepare('SELECT * FROM project_documents WHERE id = ?').get(documentId) as any;
   if (!doc) return res.status(404).json({ error: '文档不存在' });
@@ -187,6 +199,7 @@ chatRouter.post('/structured-batch', async (req: AuthRequest, res) => {
 });
 
 chatRouter.get('/history/:documentId', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const stage = req.query.stage as string || '';
   const messages = stage
     ? db.prepare(
@@ -201,6 +214,7 @@ chatRouter.get('/history/:documentId', (req: AuthRequest, res) => {
 chatRouter.post('/rollback', (req: AuthRequest, res) => {
   const { documentId, messageId, stage = 'ideation' } = req.body;
   if (!documentId || !messageId) return res.status(400).json({ error: 'documentId 和 messageId 必填' });
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
 
   const msg = db.prepare('SELECT createdAt, documentId FROM chat_history WHERE id = ?').get(messageId) as any;
   if (!msg) return res.status(404).json({ error: '消息不存在' });
@@ -214,6 +228,7 @@ chatRouter.post('/rollback', (req: AuthRequest, res) => {
 
 // 删除单条消息
 chatRouter.delete('/:documentId/message/:messageId', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const { documentId, messageId } = req.params;
   const msg = db.prepare('SELECT documentId FROM chat_history WHERE id = ?').get(messageId) as any;
   if (!msg) return res.status(404).json({ error: '消息不存在' });

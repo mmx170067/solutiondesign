@@ -14,15 +14,15 @@ import axios from 'axios';
 axios.defaults.withCredentials = true;
 const TOKEN_KEY = 'sd_access_token';
 
-function getToken() { return localStorage.getItem(TOKEN_KEY); }
+function getToken() { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } }
 
 function setToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
+  try { localStorage.setItem(TOKEN_KEY, token); } catch {}
   axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
 }
 
 function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
+  try { localStorage.removeItem(TOKEN_KEY); } catch {}
   delete axios.defaults.headers.common['Authorization'];
 }
 
@@ -34,30 +34,30 @@ export default function App() {
   const [user, setUser] = useState<any>(null);
   const [connError, setConnError] = useState('');
 
-  useEffect(() => {
-    const check = async () => {
-      try {
-        const status = await axios.get('/api/auth/status');
-        if (status.data.needsSetup) { setNeedsSetup(true); setReady(true); return; }
-        const token = getToken();
-        if (token) {
-          setToken(token);
-          try {
-            const verify = await axios.post('/api/auth/verify');
-            if (verify.data.valid) setUser(verify.data.user);
-          } catch { clearToken(); }
-        }
-      } catch (e: any) {
-        if (e.code === 'ERR_NETWORK' || e.message?.includes('Network Error')) {
-          setConnError('无法连接到服务器，请确认服务已启动');
-        } else {
-          setConnError('连接异常: ' + (e.response?.data?.error || e.message));
-        }
+  const checkAuth = async () => {
+    try {
+      const status = await axios.get('/api/auth/status');
+      if (status.data.needsSetup) { setNeedsSetup(true); setReady(true); return; }
+      setNeedsSetup(false);
+      const token = getToken();
+      if (token) {
+        setToken(token);
+        try {
+          const verify = await axios.post('/api/auth/verify');
+          if (verify.data.valid) setUser(verify.data.user);
+        } catch { clearToken(); }
       }
-      setReady(true);
-    };
-    check();
-  }, []);
+    } catch (e: any) {
+      if (e.code === 'ERR_NETWORK' || e.message?.includes('Network Error')) {
+        setConnError('无法连接到服务器，请确认服务已启动');
+      } else {
+        setConnError('连接异常: ' + (e.response?.data?.error || e.message));
+      }
+    }
+    setReady(true);
+  };
+
+  useEffect(() => { checkAuth(); }, []);
 
   if (!ready) {
     return <div className="flex items-center justify-center h-screen"><p className="text-gray-400 text-base">加载中...</p></div>;
@@ -78,7 +78,7 @@ export default function App() {
   }
 
   if (needsSetup) {
-    return <Routes><Route path="*" element={<SetupPage />} /></Routes>;
+    return <Routes><Route path="*" element={<SetupPage onSetupComplete={checkAuth} />} /></Routes>;
   }
 
   return (

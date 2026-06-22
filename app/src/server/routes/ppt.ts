@@ -10,8 +10,17 @@ export const pptRouter = Router();
 
 const imagesDir = path.join(config.dataDir, 'uploads', 'images');
 
+function checkDocOwnership(documentId: string, userId: string): boolean {
+  const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(documentId) as any;
+  if (!doc) return false;
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+  return project?.ownerId === userId;
+}
+
 function loadImageBase64(relativePath: string): string | null {
   const fullPath = path.join(imagesDir, relativePath);
+  const normalizedBase = path.resolve(imagesDir) + path.sep;
+  if (!path.resolve(fullPath).startsWith(normalizedBase)) return null;
   if (!fs.existsSync(fullPath)) return null;
   const buf = fs.readFileSync(fullPath);
   return `data:image/png;base64,${buf.toString('base64')}`;
@@ -46,6 +55,7 @@ pptRouter.post('/generate', async (req: AuthRequest, res) => {
     if (!documentId || slideIndex === undefined || !slide) {
       return res.status(400).json({ error: 'documentId, slideIndex, slide 必填' });
     }
+    if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
 
     // 构建 prompt
     const slideDesc = buildSlidePrompt(slide);
@@ -68,7 +78,7 @@ pptRouter.post('/generate', async (req: AuthRequest, res) => {
     const result = await createPptTask({ prompt: finalPrompt, base64Images: base64Images.length > 0 ? base64Images : undefined }, req.user?.id);
 
     const taskId = result.taskId || result.id;
-    const now = new Date().toISOString();
+    const now = Date.now();
     db.prepare(`
       INSERT INTO ppt_tasks (id, documentId, slideIndex, status, createdAt, updatedAt, rawResult)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -87,7 +97,7 @@ pptRouter.get('/status/:taskId', async (req: AuthRequest, res) => {
     const { taskId } = req.params;
     const task = await pollPptTask(taskId, req.user?.id);
 
-    const now = new Date().toISOString();
+    const now = Date.now();
     db.prepare(
       'UPDATE ppt_tasks SET status = ?, updatedAt = ?, rawResult = ? WHERE id = ?'
     ).run(task.status || 'unknown', now, JSON.stringify(task), taskId);
@@ -108,6 +118,7 @@ pptRouter.get('/status/:taskId', async (req: AuthRequest, res) => {
 
 // 获取 PPT 任务历史
 pptRouter.get('/history/:documentId', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const rows = db.prepare(
     'SELECT * FROM ppt_tasks WHERE documentId = ? ORDER BY createdAt DESC LIMIT 10'
   ).all(req.params.documentId) as any[];
@@ -115,7 +126,7 @@ pptRouter.get('/history/:documentId', (req: AuthRequest, res) => {
   res.json({
     tasks: rows.map(r => ({
       ...r,
-      rawResult: JSON.parse(r.rawResult || '{}'),
+      rawResult: (() => { try { return JSON.parse(r.rawResult || '{}'); } catch { return {}; } })(),
     })),
   });
 });

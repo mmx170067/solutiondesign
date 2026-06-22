@@ -5,6 +5,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { config } from './config.js';
 import { initDatabase } from './storage/database.js';
+import { db } from './storage/database.js';
 import { errorHandler } from './middleware/error.js';
 import { authRouter } from './routes/auth.js';
 import { chatRouter } from './routes/chat.js';
@@ -37,8 +38,8 @@ initDatabase();
 const app = express();
 
 app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '100mb' }));
-app.use(express.urlencoded({ extended: true, limit: '100mb' }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 公开路由
 app.use('/api/auth', authRouter);
@@ -79,9 +80,21 @@ if (process.env.NODE_ENV === 'production') {
 // 错误处理
 app.use(errorHandler);
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   console.log(`\n  🚀 SolutionDesign v1.0`);
   console.log(`  📡 Server: http://localhost:${config.port}`);
   console.log(`  ⚙️  Model: ${config.openai.chatModel}`);
   console.log(`  📁 Data: ${config.dataDir}\n`);
 });
+
+function gracefulShutdown() {
+  console.log('\n  正在关闭服务器...');
+  server.close(() => {
+    try { db.close(); } catch {}
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 5000);
+}
+
+process.on('SIGTERM', gracefulShutdown);
+process.on('SIGINT', gracefulShutdown);

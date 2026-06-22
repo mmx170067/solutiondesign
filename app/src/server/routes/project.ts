@@ -6,6 +6,12 @@ import { db, DOC_TYPES } from '../storage/database.js';
 import { config } from '../config.js';
 import { AuthRequest } from '../middleware/auth.js';
 
+const DOC_TYPE_SET = new Set(DOC_TYPES);
+
+function safeJsonParse(str: string): any {
+  try { return JSON.parse(str); } catch { return {}; }
+}
+
 export const projectRouter = Router();
 
 // ==== 项目管理 ====
@@ -24,7 +30,7 @@ projectRouter.get('/', (req: AuthRequest, res) => {
     'SELECT id, name, profile, createdAt, updatedAt FROM projects WHERE ownerId = ? ORDER BY updatedAt DESC'
   ).all(req.user!.id);
   for (const p of projects as any[]) {
-    p.profile = JSON.parse(p.profile || '{}');
+    p.profile = safeJsonParse(p.profile || '{}');
   }
   res.json({ projects });
 });
@@ -33,7 +39,7 @@ projectRouter.get('/:id', (req: AuthRequest, res) => {
   const project = db.prepare('SELECT * FROM projects WHERE id = ? AND ownerId = ?')
     .get(req.params.id, req.user!.id) as any;
   if (!project) return res.status(404).json({ error: '项目不存在' });
-  project.profile = JSON.parse(project.profile);
+  project.profile = safeJsonParse(project.profile);
   const docs = db.prepare(
     'SELECT id, docType, title, status, parentId, sortOrder, createdAt, updatedAt FROM project_documents WHERE projectId = ? ORDER BY sortOrder ASC, createdAt ASC'
   ).all(req.params.id);
@@ -65,8 +71,11 @@ projectRouter.patch('/:id', (req: AuthRequest, res) => {
 
 // ==== 项目内文档管理 ====
 projectRouter.post('/:projectId/document', (req: AuthRequest, res) => {
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(req.params.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   const { docType, title, parentId } = req.body;
-  if (!docType || !title) return res.status(400).json({ error: 'docType 和 title 必填' });
+  if (!docType || !DOC_TYPE_SET.has(docType)) return res.status(400).json({ error: 'docType 无效' });
+  if (!title) return res.status(400).json({ error: 'title 必填' });
   const id = uuid();
   const now = Date.now();
   const maxSort = db.prepare(
@@ -81,6 +90,8 @@ projectRouter.post('/:projectId/document', (req: AuthRequest, res) => {
 });
 
 projectRouter.patch('/:projectId/document/:documentId', (req: AuthRequest, res) => {
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(req.params.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   const { title } = req.body;
   const now = Date.now();
   db.prepare('UPDATE project_documents SET title = ?, updatedAt = ? WHERE id = ?')
@@ -101,6 +112,8 @@ projectRouter.delete('/:projectId/document/:documentId', (req: AuthRequest, res)
 
 // ==== 跨文档引用 ====
 projectRouter.get('/:projectId/references/:documentId', (req: AuthRequest, res) => {
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(req.params.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   const refs = db.prepare(`
     SELECT dr.id, dr.documentId, dr.refDocumentId, dr.refStage, dr.refVersion, dr.note, dr.createdAt,
            pd.title as refTitle, pd.docType as refDocType
@@ -116,8 +129,11 @@ projectRouter.get('/:projectId/references/:documentId', (req: AuthRequest, res) 
 });
 
 projectRouter.post('/:projectId/references', (req: AuthRequest, res) => {
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(req.params.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   const { documentId, refDocumentId, refStage, refVersion, note } = req.body;
   if (!documentId || !refDocumentId) return res.status(400).json({ error: 'documentId 和 refDocumentId 必填' });
+  if (documentId === refDocumentId) return res.status(400).json({ error: '不能引用自身' });
   const id = uuid();
   db.prepare(
     'INSERT INTO document_refs (id, documentId, refDocumentId, refStage, refVersion, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -159,10 +175,12 @@ projectRouter.get('/:projectId/slide-settings', (req: AuthRequest, res) => {
 
   // 为每个含 filePath 的全局元素读取 base64 用于前端预览
   for (const el of settings.globalElements) {
-    if (el.filePath) {
-      try {
-        const fullPath = path.join(config.dataDir, el.filePath);
-        if (fs.existsSync(fullPath)) {
+      if (el.filePath) {
+        try {
+          const fullPath = path.join(config.dataDir, el.filePath);
+          const normalizedBase = path.resolve(config.dataDir) + path.sep;
+          if (!path.resolve(fullPath).startsWith(normalizedBase)) continue;
+          if (fs.existsSync(fullPath)) {
           el.imageBase64 = fs.readFileSync(fullPath).toString('base64');
         }
       } catch {}

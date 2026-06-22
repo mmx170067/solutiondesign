@@ -42,14 +42,18 @@ export default function SlideEditorPage() {
   const MAX_HISTORY = 50;
   const [undoStack, setUndoStack] = useState<any[][]>([]);
   const [redoStack, setRedoStack] = useState<any[][]>([]);
+  const pushHistoryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pushHistory = useCallback(() => {
-    setUndoStack(prev => {
-      const next = [...prev, slidesRef.current];
-      if (next.length > MAX_HISTORY) next.shift();
-      return next;
-    });
-    setRedoStack([]);
+    if (pushHistoryTimer.current) clearTimeout(pushHistoryTimer.current);
+    pushHistoryTimer.current = setTimeout(() => {
+      setUndoStack(prev => {
+        const next = [...prev, slidesRef.current];
+        if (next.length > MAX_HISTORY) next.shift();
+        return next;
+      });
+      setRedoStack([]);
+    }, 300);
   }, []);
 
   const handleUndo = useCallback(() => {
@@ -230,9 +234,10 @@ export default function SlideEditorPage() {
   const deleteSlide = (idx: number) => {
     pushHistory();
     setSlides(prev => prev.filter((_, i) => i !== idx));
-    if (currentSlideIdx >= idx && currentSlideIdx > 0) {
-      setCurrentSlideIdx(currentSlideIdx - 1);
-    }
+    setCurrentSlideIdx(prev => {
+      if (prev >= idx && prev > 0) return prev - 1;
+      return Math.min(prev, Math.max(0, slidesRef.current.length - 2));
+    });
   };
 
   const moveSlide = (from: number, to: number) => {

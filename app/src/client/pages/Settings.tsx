@@ -62,7 +62,7 @@ export default function SettingsPage() {
       setEditableFileBaseUrl(r.data.editableFileBaseUrl || '');
       setEditableFileApiKeyHint(r.data.editableFileApiKeyHint || '');
       setHasEditableFileApiKey(r.data.hasEditableFileApiKey || false);
-    });
+    }).catch(() => {});
   }, []);
 
   const fetchChatModels = async () => {
@@ -102,23 +102,23 @@ export default function SettingsPage() {
     setMsg('');
     try {
       const body: any = {};
-      if (baseUrl) body.openaiBaseUrl = baseUrl;
-      if (apiKey) body.openaiApiKey = apiKey;
-      if (chatModel) body.chatModel = chatModel;
+      body.openaiBaseUrl = baseUrl;
+      body.openaiApiKey = apiKey || '';
+      body.chatModel = chatModel;
       body.maxTokens = maxTokens;
       body.contextWindow = contextWindow;
       body.enableWebSearch = enableWebSearch;
       body.template = template;
       body.imageProvider = imageProvider;
-      if (imageBaseUrl) body.imageBaseUrl = imageBaseUrl;
-      if (imageApiKey) body.imageApiKey = imageApiKey;
-      if (imageModel) body.imageModel = imageModel;
+      body.imageBaseUrl = imageBaseUrl;
+      body.imageApiKey = imageApiKey || '';
+      body.imageModel = imageModel;
       body.imageSize = imageSize;
       body.imageQuality = imageQuality;
       body.imageResolution = imageResolution;
       body.imageAspectRatio = imageAspectRatio;
-      if (editableFileBaseUrl) body.editableFileBaseUrl = editableFileBaseUrl;
-      if (editableFileApiKey) body.editableFileApiKey = editableFileApiKey;
+      body.editableFileBaseUrl = editableFileBaseUrl;
+      body.editableFileApiKey = editableFileApiKey || '';
       await axios.put('/api/settings', body);
       setMsg('设置已保存');
       setApiKey('');
@@ -179,14 +179,14 @@ export default function SettingsPage() {
 
       <div className="mb-5">
         <label className="block text-sm text-gray-500 mb-1 font-medium">最大上下文窗口 (tokens)</label>
-        <input type="number" value={contextWindow} onChange={e => setContextWindow(parseInt(e.target.value) || 256000)}
+        <input type="number" value={contextWindow} onChange={e => { const n = parseInt(e.target.value); setContextWindow(Number.isNaN(n) ? 256000 : n); }}
           className="w-full px-2.5 py-2 border border-gray-300 rounded text-sm outline-none box-border" />
         <p className="text-2xs text-gray-400 mt-1">默认 256000，超出时从最早的消息开始截断</p>
       </div>
 
       <div className="mb-5">
         <label className="block text-sm text-gray-500 mb-1 font-medium">单次最大输出 (tokens)</label>
-        <input type="number" value={maxTokens} onChange={e => setMaxTokens(parseInt(e.target.value) || 65535)}
+        <input type="number" value={maxTokens} onChange={e => { const n = parseInt(e.target.value); setMaxTokens(Number.isNaN(n) ? 65535 : n); }}
           className="w-full px-2.5 py-2 border border-gray-300 rounded text-sm outline-none box-border" />
         <p className="text-2xs text-gray-400 mt-1">默认 65535，限制每次 LLM 调用的最大生成长度</p>
       </div>

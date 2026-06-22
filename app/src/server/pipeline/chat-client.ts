@@ -90,13 +90,14 @@ export async function* chatStream(messages: { role: string; content: string }[],
     }
     updateLog(logId, { status: 'success', response: fullContent, durationMs: Date.now() - startTime });
   } catch (e: any) {
-    clearTimeout(timeout);
     const isTimeout = e.name === 'AbortError';
     updateLog(logId, { status: isTimeout ? 'timeout' : 'error', error: e.message, durationMs: Date.now() - startTime });
     console.error('[chatStream] Error:', e.message);
     throw e;
+  } finally {
+    clearTimeout(timeout);
+    try { controller.abort(); } catch {}
   }
-  clearTimeout(timeout);
 }
 
 function schemaToPrompt(schema: any): string {

@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { setToken } from '../App.js';
 
-export default function SetupPage() {
+interface Props { onSetupComplete?: () => void }
+
+export default function SetupPage({ onSetupComplete }: Props) {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -19,6 +21,7 @@ export default function SetupPage() {
     try {
       const res = await axios.post('/api/auth/setup', { username, email, password });
       setToken(res.data.accessToken);
+      if (onSetupComplete) onSetupComplete();
       navigate('/');
     } catch (e: any) {
       setError(e.response?.data?.error || '创建失败');

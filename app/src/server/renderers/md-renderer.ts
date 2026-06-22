@@ -74,6 +74,7 @@ export function renderMd(outputs: Record<string, any>, docTitle: string, nodeIds
             if (el.items) (el.items as string[]).forEach((item: string) => parts.push(`  - ${item}\n`));
             if (el.headers) {
               parts.push(`  | ${el.headers.join(' | ')} |\n`);
+              parts.push(`  | ${el.headers.map(() => '---').join(' | ')} |\n`);
               (el.rows || []).forEach((row: string[]) => parts.push(`  | ${row.join(' | ')} |\n`));
             }
             if (el.imagePrompt) parts.push(`  🖼 生图: ${el.imagePrompt}${el.aspectRatio ? ` (${el.aspectRatio})` : ''}\n`);

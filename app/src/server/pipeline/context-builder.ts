@@ -1,5 +1,9 @@
 import { db, STAGES } from '../storage/database.js';
 
+function safeJsonParse(str: string): any {
+  try { return JSON.parse(str); } catch { return null; }
+}
+
 interface ContextResult {
   profile: any;
   history: { role: string; content: string }[];
@@ -20,7 +24,7 @@ export async function buildContext(
   targetNodeIds?: string[]
 ): Promise<ContextResult> {
   const projectRow = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as any;
-  const profile = projectRow ? JSON.parse(projectRow.profile) : null;
+  const profile = projectRow ? safeJsonParse(projectRow.profile) : null;
 
   const historyRows = db.prepare(
     'SELECT role, content FROM chat_history WHERE documentId = ? AND stage = ? ORDER BY createdAt ASC'
@@ -36,7 +40,8 @@ export async function buildContext(
       'SELECT output FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
     ).get(documentId, s) as any;
     if (row) {
-      let parsed = JSON.parse(row.output);
+      let parsed = safeJsonParse(row.output);
+      if (!parsed) continue;
       if (targetSet) {
         if (s === 'outline' && parsed.chapters) {
           parsed = { ...parsed, chapters: filterChaptersByIds(parsed.chapters, targetSet) };
@@ -57,12 +62,14 @@ export async function buildContext(
     'SELECT output FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
   ).get(documentId, currentStage) as any;
   if (currentRow) {
-    let parsed = JSON.parse(currentRow.output);
-    let str = typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2);
+    let parsed = safeJsonParse(currentRow.output);
+    if (parsed) {
+      let str = typeof parsed === 'string' ? parsed : JSON.stringify(parsed, null, 2);
     if (str.length > 8000) {
       str = str.slice(0, 8000);
     }
-    priorParts.push(`=== 当前阶段已有输出 (${currentStage}) ===\n${str}`);
+      priorParts.push(`=== 当前阶段已有输出 (${currentStage}) ===\n${str}`);
+    }
   }
 
   // 跨文档引用
@@ -75,8 +82,9 @@ export async function buildContext(
       'SELECT output, version FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
     ).get(ref.refDocumentId, ref.refStage ?? 'ideation') as any;
     if (row) {
-      const parsed = JSON.parse(row.output);
-      const refDoc = db.prepare('SELECT title, docType FROM project_documents WHERE id = ?').get(ref.refDocumentId) as any;
+      const parsed = safeJsonParse(row.output);
+      if (parsed) {
+        const refDoc = db.prepare('SELECT title, docType FROM project_documents WHERE id = ?').get(ref.refDocumentId) as any;
       let refStr = JSON.stringify(parsed, null, 2);
       if (refStr.length > 1500) {
         const refTrunc = refStr.slice(0, 1500);
@@ -84,8 +92,9 @@ export async function buildContext(
         refStr = refBrace >= 0 ? refTrunc.slice(0, refBrace + 1) : refTrunc;
       }
       refOutputs.push(
-        `[引用] ${refDoc?.title || '未知文档'} (${refDoc?.docType}) — ${ref.refStage} 阶段:\n${refStr}`
+        `[引用] ${refDoc?.title || '未知文档'} (${refDoc?.docType ?? '未知'}) — ${ref.refStage} 阶段:\n${refStr}`
       );
+      }
     }
   }
 

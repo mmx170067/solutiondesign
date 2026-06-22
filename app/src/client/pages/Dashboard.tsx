@@ -5,14 +5,23 @@ import { useToast } from '../components/Toast.js';
 
 function ProjectCard({ project, onDeleted, onNavigate }: { project: any; onDeleted: () => void; onNavigate: () => void }) {
   const [confirming, setConfirming] = useState(false);
+  const [confirmTimer, setConfirmTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirming) { setConfirming(true); return; }
+    if (!confirming) {
+      setConfirming(true);
+      const timer = setTimeout(() => setConfirming(false), 3000);
+      setConfirmTimer(timer);
+      return;
+    }
+    if (confirmTimer) clearTimeout(confirmTimer);
     try {
       await axios.delete(`/api/project/${project.id}`);
       onDeleted();
-    } catch {}
+    } catch (e: any) {
+      alert('删除失败: ' + (e.response?.data?.error || e.message));
+    }
     setConfirming(false);
   };
 
@@ -48,7 +57,9 @@ export default function DashboardPage({ onLogout }: Props) {
     try {
       const res = await axios.get('/api/project');
       setProjects(res.data.projects || []);
-    } catch {}
+    } catch (e: any) {
+      toast('加载项目失败: ' + (e.response?.data?.error || e.message), 'error');
+    }
   };
 
   const createProject = async (e: React.FormEvent) => {

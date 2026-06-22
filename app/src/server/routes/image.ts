@@ -13,9 +13,22 @@ export const imageRouter = Router();
 
 const imagesDir = path.join(config.dataDir, 'uploads', 'images');
 
+function sanitizePathSegment(segment: string): string {
+  return segment.replace(/\.\./g, '').replace(/[/\\]/g, '');
+}
+
+function isPathSafe(resolvedPath: string, baseDir: string): boolean {
+  const normalizedBase = path.resolve(baseDir) + path.sep;
+  const normalizedTarget = path.resolve(resolvedPath);
+  return normalizedTarget.startsWith(normalizedBase);
+}
+
 // 保存 base64 图片到文件系统，返回相对路径
 function saveImage(base64: string, documentId: string, slideIndex: number, elementIndex: number | null): string {
-  const docDir = path.join(imagesDir, documentId);
+  const safeDocId = sanitizePathSegment(documentId);
+  if (!safeDocId) throw new Error('无效的 documentId');
+  const docDir = path.join(imagesDir, safeDocId);
+  if (!isPathSafe(docDir, imagesDir)) throw new Error('路径不合法');
   fs.mkdirSync(docDir, { recursive: true });
   const timestamp = Date.now();
   const suffix = elementIndex !== null ? `el${elementIndex}` : 'full';
@@ -23,12 +36,13 @@ function saveImage(base64: string, documentId: string, slideIndex: number, eleme
   const filePath = path.join(docDir, filename);
   const buffer = Buffer.from(base64, 'base64');
   fs.writeFileSync(filePath, buffer);
-  return `${documentId}/${filename}`;
+  return `${safeDocId}/${filename}`;
 }
 
 // 通过相对路径读取图片，返回 base64
 function loadImage(relativePath: string): string {
   const fullPath = path.join(imagesDir, relativePath);
+  if (!isPathSafe(fullPath, imagesDir)) return '';
   if (!fs.existsSync(fullPath)) return '';
   return fs.readFileSync(fullPath).toString('base64');
 }
@@ -93,6 +107,10 @@ imageRouter.post('/save', (req: AuthRequest, res) => {
     if (!documentId || slideIndex === undefined || !imageBase64) {
       return res.status(400).json({ error: 'documentId, slideIndex, imageBase64 必填' });
     }
+    const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(documentId) as any;
+    if (!doc) return res.status(404).json({ error: '文档不存在' });
+    const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+    if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
 
     const relativePath = saveImage(imageBase64, documentId, slideIndex, elementIndex ?? null);
     const id = uuid();
@@ -110,6 +128,11 @@ imageRouter.post('/save', (req: AuthRequest, res) => {
 
 // 获取文档的已生成图片列表
 imageRouter.get('/list/:documentId', (req: AuthRequest, res) => {
+  const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(req.params.documentId) as any;
+  if (!doc) return res.status(404).json({ error: '文档不存在' });
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
+
   const rows = db.prepare(`
     SELECT id, slideIndex, elementIndex, imagePath, prompt, revisedPrompt, params, createdAt
     FROM generated_images WHERE documentId = ? ORDER BY slideIndex ASC, createdAt ASC
@@ -127,8 +150,12 @@ imageRouter.get('/list/:documentId', (req: AuthRequest, res) => {
 // 获取单个已生成图片（通过 imagePath）
 imageRouter.get('/file/:documentId/:filename', (req: AuthRequest, res) => {
   const { documentId, filename } = req.params;
-  const relativePath = `${documentId}/${filename}`;
+  const safeDocId = sanitizePathSegment(documentId);
+  const safeFilename = sanitizePathSegment(filename);
+  if (!safeDocId || !safeFilename) return res.status(400).json({ error: '无效的路径参数' });
+  const relativePath = `${safeDocId}/${safeFilename}`;
   const fullPath = path.join(imagesDir, relativePath);
+  if (!isPathSafe(fullPath, imagesDir)) return res.status(403).json({ error: '路径不合法' });
   if (!fs.existsSync(fullPath)) return res.status(404).json({ error: '图片不存在' });
   res.setHeader('Content-Type', 'image/png');
   res.sendFile(fullPath);
@@ -270,8 +297,10 @@ imageRouter.post('/masters/:projectId', (req: AuthRequest, res) => {
 
 // 删除母版
 imageRouter.delete('/masters/:masterId', (req: AuthRequest, res) => {
-  const master = db.prepare('SELECT id, isDefault FROM slide_masters WHERE id = ?').get(req.params.masterId) as any;
+  const master = db.prepare('SELECT sm.id, sm.isDefault, sm.projectId FROM slide_masters sm WHERE sm.id = ?').get(req.params.masterId) as any;
   if (!master) return res.status(404).json({ error: '母版不存在' });
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(master.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   if (master.isDefault) return res.status(400).json({ error: '默认母版不可删除' });
   db.prepare('DELETE FROM slide_masters WHERE id = ?').run(req.params.masterId);
   res.json({ success: true });
@@ -279,8 +308,10 @@ imageRouter.delete('/masters/:masterId', (req: AuthRequest, res) => {
 
 // 删除生成的图片
 imageRouter.delete('/:imageId', (req: AuthRequest, res) => {
-  const img = db.prepare('SELECT * FROM generated_images WHERE id = ?').get(req.params.imageId) as any;
+  const img = db.prepare('SELECT gi.*, pd.projectId FROM generated_images gi JOIN project_documents pd ON pd.id = gi.documentId WHERE gi.id = ?').get(req.params.imageId) as any;
   if (!img) return res.status(404).json({ error: '图片不存在' });
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(img.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   const filePath = path.join(imagesDir, img.imagePath);
   try { fs.unlinkSync(filePath); } catch {}
   db.prepare('DELETE FROM generated_images WHERE id = ?').run(req.params.imageId);
@@ -289,9 +320,14 @@ imageRouter.delete('/:imageId', (req: AuthRequest, res) => {
 
 // 清空文档所有生成的图片
 imageRouter.delete('/all/:documentId', (req: AuthRequest, res) => {
+  const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(req.params.documentId) as any;
+  if (!doc) return res.status(404).json({ error: '文档不存在' });
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+  if (!project || project.ownerId !== req.user!.id) return res.status(403).json({ error: '无权操作' });
   const images = db.prepare('SELECT imagePath FROM generated_images WHERE documentId = ?').all(req.params.documentId) as any[];
   for (const img of images) {
-    try { fs.unlinkSync(path.join(imagesDir, img.imagePath)); } catch {}
+    const fullPath = path.join(imagesDir, img.imagePath);
+    if (isPathSafe(fullPath, imagesDir)) { try { fs.unlinkSync(fullPath); } catch {} }
   }
   db.prepare('DELETE FROM generated_images WHERE documentId = ?').run(req.params.documentId);
   res.json({ success: true, deleted: images.length });
@@ -378,12 +414,18 @@ imageRouter.get('/settings', (req: AuthRequest, res) => {
 
 imageRouter.put('/settings', (req: AuthRequest, res) => {
   const { imageProvider, imageBaseUrl, imageApiKey, imageModel, imageSize, imageQuality, imageResolution, imageAspectRatio, editableFileBaseUrl, editableFileApiKey } = req.body;
-  if (imageProvider !== undefined) setSetting(req.user!.id, 'image_provider', imageProvider);
+  if (imageProvider !== undefined) {
+    if (!['openai', 'gemini'].includes(imageProvider)) return res.status(400).json({ error: 'imageProvider 必须为 openai 或 gemini' });
+    setSetting(req.user!.id, 'image_provider', imageProvider);
+  }
   if (imageBaseUrl !== undefined) setSetting(req.user!.id, 'image_base_url', imageBaseUrl);
   if (imageApiKey !== undefined) setSetting(req.user!.id, 'image_api_key', imageApiKey);
   if (imageModel !== undefined) setSetting(req.user!.id, 'image_model', imageModel);
   if (imageSize !== undefined) setSetting(req.user!.id, 'image_size', imageSize);
-  if (imageQuality !== undefined) setSetting(req.user!.id, 'image_quality', imageQuality);
+  if (imageQuality !== undefined) {
+    if (!['standard', 'hd'].includes(imageQuality)) return res.status(400).json({ error: 'imageQuality 必须为 standard 或 hd' });
+    setSetting(req.user!.id, 'image_quality', imageQuality);
+  }
   if (imageResolution !== undefined) setSetting(req.user!.id, 'image_resolution', imageResolution);
   if (imageAspectRatio !== undefined) setSetting(req.user!.id, 'image_aspect_ratio', imageAspectRatio);
   if (editableFileBaseUrl !== undefined) setSetting(req.user!.id, 'editable_file_base_url', editableFileBaseUrl);

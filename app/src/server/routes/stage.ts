@@ -7,6 +7,17 @@ import { getStagePrompt, getStageSchema } from '../../resources/prompts/stages.j
 import { AuthRequest } from '../middleware/auth.js';
 import { addLog, updateLog } from '../pipeline/debug-logger.js';
 
+function checkDocOwnership(documentId: string, userId: string): boolean {
+  const doc = db.prepare('SELECT projectId FROM project_documents WHERE id = ?').get(documentId) as any;
+  if (!doc) return false;
+  const project = db.prepare('SELECT ownerId FROM projects WHERE id = ?').get(doc.projectId) as any;
+  return project?.ownerId === userId;
+}
+
+function safeJsonParse(str: string): any {
+  try { return JSON.parse(str); } catch { return null; }
+}
+
 function checkLock(documentId: string, stage: string): boolean {
   const row = db.prepare('SELECT locked FROM stage_locks WHERE documentId = ? AND stage = ?').get(documentId, stage) as any;
   return row ? !!row.locked : false;
@@ -16,30 +27,32 @@ export const stageRouter = Router();
 
 // 获取某文档所有阶段的输出
 stageRouter.get('/:documentId', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const rows = db.prepare(
     'SELECT id, stage, version, output, parentVersionId, createdAt FROM stage_outputs WHERE documentId = ? ORDER BY stage ASC, version ASC'
   ).all(req.params.documentId);
-  // 按 stage 分组
   const grouped: Record<string, any[]> = {};
   for (const r of rows) {
     const s = (r as any).stage;
     if (!grouped[s]) grouped[s] = [];
-    grouped[s].push({ ...r, output: JSON.parse((r as any).output) });
+    grouped[s].push({ ...r, output: safeJsonParse((r as any).output) });
   }
   res.json({ stages: grouped });
 });
 
 // 获取文档 + stage 的最新版本
 stageRouter.get('/:documentId/:stage/latest', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const row = db.prepare(
     'SELECT id, stage, version, output, createdAt FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
   ).get(req.params.documentId, req.params.stage) as any;
   if (!row) return res.json({ output: null });
-  res.json({ output: JSON.parse(row.output), version: row.version, createdAt: row.createdAt });
+  res.json({ output: safeJsonParse(row.output), version: row.version, createdAt: row.createdAt });
 });
 
 // 保存阶段输出（自动递增版本）
 stageRouter.put('/:documentId/:stage', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const { documentId, stage } = req.params;
   if (checkLock(documentId, stage)) return res.status(403).json({ error: `"${stage}" 阶段已锁定，无法修改` });
   const { output, parentVersionId } = req.body;
@@ -57,6 +70,7 @@ stageRouter.put('/:documentId/:stage', (req: AuthRequest, res) => {
 // AI 修正（创建新版本）
 stageRouter.post('/:documentId/:stage/refine', async (req: AuthRequest, res) => {
   const { documentId, stage } = req.params;
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const { userInput } = req.body;
   if (!userInput) return res.status(400).json({ error: 'userInput 必填' });
   if (stage === 'content') return res.status(400).json({ error: '内容阶段请直接在聊天面板中对话修正' });
@@ -65,7 +79,7 @@ stageRouter.post('/:documentId/:stage/refine', async (req: AuthRequest, res) => 
   const prevRow = db.prepare(
     'SELECT id, version, output FROM stage_outputs WHERE documentId = ? AND stage = ? ORDER BY version DESC LIMIT 1'
   ).get(documentId, stage) as any;
-  const currentOutput = prevRow ? JSON.parse(prevRow.output) : null;
+  const currentOutput = prevRow ? safeJsonParse(prevRow.output) : null;
 
   const doc = db.prepare('SELECT * FROM project_documents WHERE id = ?').get(documentId) as any;
   if (!doc) return res.status(404).json({ error: '文档不存在' });
@@ -101,6 +115,7 @@ stageRouter.post('/:documentId/:stage/refine', async (req: AuthRequest, res) => 
 // 重新生成（从头生成，覆盖当前版本）
 stageRouter.post('/:documentId/:stage/regenerate', async (req: AuthRequest, res) => {
   const { documentId, stage } = req.params;
+  if (!checkDocOwnership(documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const { targetNodeIds } = req.body;
   if (stage === 'content') return res.status(400).json({ error: '内容阶段请直接在聊天面板中重新对话生成' });
   if (checkLock(documentId, stage)) return res.status(403).json({ error: `"${stage}" 阶段已锁定，无法修改` });
@@ -165,6 +180,7 @@ stageRouter.post('/:documentId/:stage/regenerate', async (req: AuthRequest, res)
 
 // 删除单个版本
 stageRouter.delete('/:documentId/:stage/version/:version', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const { documentId, stage, version } = req.params;
   const result = db.prepare(
     'DELETE FROM stage_outputs WHERE documentId = ? AND stage = ? AND version = ?'
@@ -174,6 +190,7 @@ stageRouter.delete('/:documentId/:stage/version/:version', (req: AuthRequest, re
 
 // 回退到指定版本（将旧版本 output 复制为新版本）
 stageRouter.post('/:documentId/:stage/rollback/:version', (req: AuthRequest, res) => {
+  if (!checkDocOwnership(req.params.documentId, req.user!.id)) return res.status(403).json({ error: '无权操作' });
   const { documentId, stage, version: targetVersion } = req.params;
 
   const target = db.prepare(
@@ -190,6 +207,6 @@ stageRouter.post('/:documentId/:stage/rollback/:version', (req: AuthRequest, res
     'INSERT INTO stage_outputs (id, documentId, stage, version, output, parentVersionId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)'
   ).run(newId, documentId, stage, newVersion, target.output, target.id, Date.now());
 
-  const output = JSON.parse(target.output);
+  const output = safeJsonParse(target.output);
   res.json({ output, version: newVersion, rollbackFrom: parseInt(targetVersion) });
 });

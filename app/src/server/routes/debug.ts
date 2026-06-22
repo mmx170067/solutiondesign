@@ -5,7 +5,8 @@ import { getLogs, getLog, clearLogs } from '../pipeline/debug-logger.js';
 export const debugRouter = Router();
 
 debugRouter.get('/logs', (req: AuthRequest, res) => {
-  const limit = parseInt(req.query.limit as string) || 50;
+  const raw = parseInt(req.query.limit as string, 10);
+  const limit = Number.isFinite(raw) && raw > 0 ? Math.min(raw, 200) : 50;
   res.json(getLogs(limit));
 });
 
